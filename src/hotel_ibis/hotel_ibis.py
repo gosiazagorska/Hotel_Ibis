@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
+from math import isfinite
 from pathlib import Path
 
 from sqlalchemy import Boolean, Date, Float, ForeignKey, String, create_engine, select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 # Baza danych leży w lokalnym pliku SQLite.
@@ -37,6 +39,71 @@ class Reservation:
     room_number: str
     date_from: date
     date_to: date
+
+
+def normalize_name(name: str) -> str:
+    # Usuwa skrajne spacje i ujednolica wielkość liter przy porównywaniu nazw.
+    if not isinstance(name, str):
+        raise TypeError("User name must be a string.")
+    return name.strip().casefold()
+
+
+def validate_room(room: Room) -> None:
+    # Numer pokoju składa się z cyfr i mieści się w limicie kolumny bazy danych.
+    if (
+        not isinstance(room.number, str)
+        or not room.number.isdigit()
+        or len(room.number) > 10
+    ):
+        raise ValueError("Room number must contain 1 to 10 digits.")
+
+    # Typ musi być jednym z typów obsługiwanych przez gramatykę projektu.
+    if not isinstance(room.room_type, str) or room.room_type not in {
+        "single",
+        "double",
+        "family",
+    }:
+        raise ValueError("Room type must be single, double, or family.")
+
+    # Cena musi być skończoną liczbą nieujemną; bool nie jest poprawną ceną.
+    price = room.price_per_night
+    if (
+        isinstance(price, bool)
+        or not isinstance(price, (int, float))
+        or not isfinite(price)
+        or price < 0
+    ):
+        raise ValueError("Price per night must be a finite, non-negative number.")
+
+
+def validate_user(user: User) -> None:
+    # Nazwa nie może być pusta ani zawierać spacji, bo gramatyka przyjmuje jedno słowo.
+    name = normalize_name(user.name)
+    if not name:
+        raise ValueError("User name cannot be empty.")
+    if any(character.isspace() for character in name):
+        raise ValueError("User name must be a single word.")
+
+    # Flaga uprawnień użytkownika może mieć wyłącznie wartość logiczną.
+    if not isinstance(user.is_admin, bool):
+        raise TypeError("Administrator flag must be a boolean value.")
+
+
+def validate_dates(date_from: date, date_to: date) -> None:
+    # Odrzuca wartości datetime, bo dalsze porównania dotyczą samych dat.
+    if (
+        not isinstance(date_from, date)
+        or isinstance(date_from, datetime)
+        or not isinstance(date_to, date)
+        or isinstance(date_to, datetime)
+    ):
+        raise TypeError("Reservation dates must be valid dates.")
+
+    # Wyjazd musi nastąpić po przyjeździe, a przyjazd nie może być w przeszłości.
+    if date_to <= date_from:
+        raise ValueError("End date must be later than start date.")
+    if date_from < date.today():
+        raise ValueError("Reservations cannot start in the past.")
 
 
 # Początkowa lista pokoi 
@@ -138,9 +205,43 @@ class ReservationModel(DatabaseModel):
             date_to=self.date_to,
         )
 
+
+def prepare_db() -> Engine:
+    # Tworzy folder na plik bazy, jeśli nie istnieje.
+    DEFAULT_DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    # Otwiera połączenie z bazą SQLite wskazaną w stałej projektu.
+    engine = create_engine(f"sqlite:///{DEFAULT_DATABASE_PATH.as_posix()}")
+
+    # Tworzy wszystkie tabele zadeklarowane przez modele, jeśli ich jeszcze nie ma.
+    DatabaseModel.metadata.create_all(engine)
+
+    # Dane przykładowe dodaje tylko wtedy, gdy wszystkie tabele są puste.
+    with Session(engine) as session:
+        database_is_empty = (
+            session.scalar(select(RoomModel.id).limit(1)) is None
+            and session.scalar(select(UserModel.id).limit(1)) is None
+            and session.scalar(select(ReservationModel.id).limit(1)) is None
+        )
+        if database_is_empty:
+            session.add_all(
+                [RoomModel.to_model(room) for room in example_rooms]
+                + [UserModel.to_model(user) for user in example_users]
+            )
+            session.commit()
+
+    return engine
+
+
 # =====================================================================================
 #                                       MAIN
 # =====================================================================================
 def main() -> None:
-    print("Hotel Ibis")
+    # Przy każdym starcie otwiera tę samą bazę, zamiast tworzyć nową w pamięci.
+    engine = prepare_db()
+    try:
+        print("Hotel Ibis")
+    finally:
+        # Zamyka połączenia, ale nie usuwa pliku ani zapisanych w nim danych.
+        engine.dispose()
     

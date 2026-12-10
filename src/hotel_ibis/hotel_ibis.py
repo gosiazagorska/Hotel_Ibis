@@ -403,6 +403,59 @@ def add_reservation(
         session.commit()
         return reservation.from_model(user_name=user.name, room_number=room.number)
 
+
+def list_user_reservations(engine: Engine, user_name: str) -> list[Reservation]:
+    # Zwraca rezerwacje jednego użytkownika posortowane po dacie przyjazdu.
+    with Session(engine) as session:
+        user = session.scalar(
+            select(UserModel).where(UserModel.name == normalize_name(user_name))
+        )
+        if user is None:
+            raise ValueError(f"User {user_name} does not exist.")
+        rows = session.execute(
+            select(ReservationModel, RoomModel.number)
+            .join(RoomModel, ReservationModel.room_id == RoomModel.id)
+            .where(ReservationModel.user_id == user.id)
+            .order_by(ReservationModel.date_from, ReservationModel.id)
+        ).all()
+        return [
+            reservation.from_model(user_name=user.name, room_number=number)
+            for reservation, number in rows
+        ]
+
+
+def list_all_reservations(engine: Engine) -> list[Reservation]:
+    # Zwraca wszystkie rezerwacje (dla panelu admina).
+    with Session(engine) as session:
+        rows = session.execute(
+            select(ReservationModel, UserModel.name, RoomModel.number)
+            .join(UserModel, ReservationModel.user_id == UserModel.id)
+            .join(RoomModel, ReservationModel.room_id == RoomModel.id)
+            .order_by(ReservationModel.date_from, ReservationModel.id)
+        ).all()
+        return [
+            reservation.from_model(user_name=name, room_number=number)
+            for reservation, name, number in rows
+        ]
+
+
+def cancel_reservation(engine: Engine, user_name: str, reservation_id: int) -> bool:
+    # Anuluje rezerwację, ale tylko jeśli należy do podanego użytkownika.
+    with Session(engine) as session:
+        user = session.scalar(
+            select(UserModel).where(UserModel.name == normalize_name(user_name))
+        )
+        if user is None:
+            raise ValueError(f"User {user_name} does not exist.")
+        reservation = session.get(ReservationModel, reservation_id)
+        if reservation is None:
+            return False
+        if reservation.user_id != user.id:
+            raise ValueError("You can only cancel your own reservations.")
+        session.delete(reservation)
+        session.commit()
+        return True
+
 # =====================================================================================
 #                                       MAIN
 # =====================================================================================

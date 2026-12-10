@@ -13,6 +13,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from lark import Lark, Transformer
+from lark.exceptions import LarkError
 
 # Baza danych leży w lokalnym pliku SQLite.
 DEFAULT_DATABASE_PATH = Path("local/hotel_ibis.db")
@@ -507,16 +508,152 @@ def parse_intent(parser: Lark, text: str) -> Intent:
     # Zamienia zdanie użytkownika na intencję; gdy się nie da, Lark zgłasza wyjątek.
     return IntentTransformer().transform(parser.parse(text.strip()))
 
+# =====================================================================================
+#                                  REQUEST HANDLING
+# =====================================================================================
+ADMIN_INTENTS = {
+    "add_user",
+    "remove_user",
+    "add_room",
+    "remove_room",
+    "all_reservations",
+}
+
+
+def _format_reservation(reservation: Reservation) -> str:
+    # Jedna linia opisująca rezerwację.
+    return (
+        f"#{reservation.id}: room {reservation.room_number}, "
+        f"{reservation.date_from} to {reservation.date_to}"
+    )
+
+
+def handle_intent(engine: Engine, user: User, intent: Intent) -> str:
+    # Sprawdza uprawnienia, wykonuje intencję w bazie i zwraca tekst odpowiedzi.
+    if intent.kind in ADMIN_INTENTS and not user.is_admin:
+        return "Sorry, this command is available only to administrators."
+
+    params = intent.params
+    match intent.kind:
+        case "price":
+            room = retrieve_room_by_number(engine, params["room"])
+            if room is None:
+                return f"Room {params['room']} does not exist."
+            return (
+                f"Room {room.number} ({room.room_type}) costs "
+                f"{room.price_per_night:.2f} per night."
+            )
+        case "availability":
+            free = is_room_available(
+                engine,
+                params["room"],
+                date.fromisoformat(params["date_from"]),
+                date.fromisoformat(params["date_to"]),
+            )
+            state = "available" if free else "not available"
+            return f"Room {params['room']} is {state} in this period."
+        case "available_rooms":
+            rooms = list_available_rooms(
+                engine,
+                date.fromisoformat(params["date_from"]),
+                date.fromisoformat(params["date_to"]),
+            )
+            if not rooms:
+                return "No rooms are available in this period."
+            return "Available rooms: " + ", ".join(room.number for room in rooms)
+        case "book":
+            reservation = add_reservation(
+                engine,
+                user.name,
+                params["room"],
+                date.fromisoformat(params["date_from"]),
+                date.fromisoformat(params["date_to"]),
+            )
+            return f"Booked. {_format_reservation(reservation)}"
+        case "my_reservations":
+            reservations = list_user_reservations(engine, user.name)
+            if not reservations:
+                return "You have no reservations."
+            return "\n".join(_format_reservation(item) for item in reservations)
+        case "cancel":
+            if cancel_reservation(engine, user.name, int(params["id"])):
+                return f"Reservation #{params['id']} cancelled."
+            return f"Reservation #{params['id']} does not exist."
+        case "add_user":
+            add_user(engine, User(name=params["name"]))
+            return f"User {params['name']} added."
+        case "remove_user":
+            if delete_user_by_name(engine, params["name"]):
+                return f"User {params['name']} removed."
+            return f"User {params['name']} does not exist."
+        case "add_room":
+            add_room(
+                engine,
+                Room(params["room"], params["room_type"], float(params["price"])),
+            )
+            return f"Room {params['room']} added."
+        case "remove_room":
+            if delete_room_by_number(engine, params["room"]):
+                return f"Room {params['room']} removed."
+            return f"Room {params['room']} does not exist."
+        case "all_reservations":
+            reservations = list_all_reservations(engine)
+            if not reservations:
+                return "There are no reservations."
+            return "\n".join(
+                f"{item.user_name}, {_format_reservation(item)}"
+                for item in reservations
+            )
+        case _:
+            return "Sorry, I did not understand the request."
+
+
+def answer(engine: Engine, parser: Lark, user: User, text: str) -> str:
+    # Zamienia zdanie na odpowiedź; błędy zapytań i reguł biznesowych to komunikaty.
+    try:
+        intent = parse_intent(parser, text)
+    except LarkError:
+        return "Sorry, I did not understand the request."
+    try:
+        return handle_intent(engine, user, intent)
+    except ValueError as error:
+        return str(error)
 
 # =====================================================================================
 #                                       MAIN
 # =====================================================================================
+EXIT_COMMANDS = {"exit", "quit"}
+
+
 def main() -> None:
     # Przy każdym starcie otwiera tę samą bazę, zamiast tworzyć nową w pamięci.
     engine = prepare_db()
     try:
-        print("Hotel Ibis")
+        parser = build_parser()
+        name = input("Welcome to Hotel Ibis. Please enter your name: ")
+        user = retrieve_user_by_name(engine, name)
+        if user is None:
+            print("Sorry, this account does not exist. Please contact an administrator.")
+            return
+
+        print(f"Hello, {user.name}! Type your request, or 'exit' to leave.")
+        while True:
+            try:
+                text = input("> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                # Ctrl+D lub Ctrl+C kończą program bez brzydkiego komunikatu błędu.
+                print()
+                break
+            if text.lower() in EXIT_COMMANDS:
+                break
+            if not text:
+                continue
+            print(answer(engine, parser, user, text))
+        print("Goodbye!")
     finally:
         # Zamyka połączenia, ale nie usuwa pliku ani zapisanych w nim danych.
         engine.dispose()
-    
+
+
+if __name__ == "__main__":
+    main()

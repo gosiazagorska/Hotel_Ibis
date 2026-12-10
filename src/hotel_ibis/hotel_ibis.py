@@ -54,9 +54,93 @@ example_users: list[User] = [
     User(name="anna"),
 ]
 
+# =====================================================================================
+#                                  DATABASE INTERFACE
+# =====================================================================================
+class DatabaseModel(DeclarativeBase):
+    # Wspólna klasa bazowa dla wszystkich tabel.
+    pass
+
+
+class RoomModel(DatabaseModel):
+    __tablename__ = "rooms"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(10), unique=True)
+    room_type: Mapped[str] = mapped_column(String(20))
+    price_per_night: Mapped[float] = mapped_column(Float())
+
+    @staticmethod
+    def to_model(room: Room) -> RoomModel:
+        # Zamienia zwykły obiekt Room na obiekt przeznaczony do zapisu w bazie.
+        return RoomModel(
+            number=room.number,
+            room_type=room.room_type,
+            price_per_night=room.price_per_night,
+        )
+
+    def from_model(self) -> Room:
+        # Tworzy zwykły obiekt Room na podstawie rekordu z bazy.
+        return Room(
+            number=self.number,
+            room_type=self.room_type,
+            price_per_night=self.price_per_night,
+        )
+
+
+class UserModel(DatabaseModel):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # NOCASE wymusza unikalność nazwy bez rozróżniania wielkości liter w SQLite.
+    name: Mapped[str] = mapped_column(String(50, collation="NOCASE"), unique=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    @staticmethod
+    def to_model(user: User) -> UserModel:
+        # Zamienia obiekt User na rekord użytkownika do zapisania w bazie.
+        return UserModel(name=user.name, is_admin=user.is_admin)
+
+    def from_model(self) -> User:
+        # Tworzy obiekt User na podstawie rekordu użytkownika z bazy.
+        return User(name=self.name, is_admin=self.is_admin)
+
+
+class ReservationModel(DatabaseModel):
+    __tablename__ = "reservations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id"), nullable=False)
+    date_from: Mapped[date] = mapped_column(Date, nullable=False)
+    date_to: Mapped[date] = mapped_column(Date, nullable=False)
+
+    @staticmethod
+    def to_model(
+        reservation: Reservation, *, user_id: int, room_id: int
+    ) -> ReservationModel:
+        # Rezerwacja przechowuje nazwy, a tabela wymaga identyfikatorów kluczy obcych.
+        return ReservationModel(
+            id=reservation.id,
+            user_id=user_id,
+            room_id=room_id,
+            date_from=reservation.date_from,
+            date_to=reservation.date_to,
+        )
+
+    def from_model(self, *, user_name: str, room_number: str) -> Reservation:
+        # Nazwy użytkownika i pokoju przekazuje wywołujący po odczytaniu kluczy obcych.
+        return Reservation(
+            id=self.id,
+            user_name=user_name,
+            room_number=room_number,
+            date_from=self.date_from,
+            date_to=self.date_to,
+        )
 
 # =====================================================================================
 #                                       MAIN
 # =====================================================================================
 def main() -> None:
     print("Hotel Ibis")
+    

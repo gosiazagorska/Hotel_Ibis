@@ -330,6 +330,80 @@ def delete_user_by_name(engine: Engine, name: str) -> bool:
 
 
 # =====================================================================================
+#                                RESERVATION OPERATIONS
+# =====================================================================================
+def _room_is_free(
+    session: Session, room_id: int, date_from: date, date_to: date
+) -> bool:
+    # Dwa przedziały [od, do) nakładają się, gdy nowy_od < stary_do i nowy_do > stary_od.
+    collision = session.scalar(
+        select(ReservationModel.id)
+        .where(
+            ReservationModel.room_id == room_id,
+            ReservationModel.date_from < date_to,
+            ReservationModel.date_to > date_from,
+        )
+        .limit(1)
+    )
+    return collision is None
+
+
+def is_room_available(
+    engine: Engine, room_number: str, date_from: date, date_to: date
+) -> bool:
+    # Sprawdza, czy pokój istnieje i jest wolny w podanym terminie.
+    validate_dates(date_from, date_to)
+    with Session(engine) as session:
+        room = session.scalar(select(RoomModel).where(RoomModel.number == room_number))
+        if room is None:
+            raise ValueError(f"Room {room_number} does not exist.")
+        return _room_is_free(session, room.id, date_from, date_to)
+
+
+def list_available_rooms(engine: Engine, date_from: date, date_to: date) -> list[Room]:
+    # Zwraca wszystkie pokoje wolne w podanym terminie.
+    validate_dates(date_from, date_to)
+    with Session(engine) as session:
+        rooms = session.scalars(select(RoomModel).order_by(RoomModel.number)).all()
+        return [
+            room.from_model()
+            for room in rooms
+            if _room_is_free(session, room.id, date_from, date_to)
+        ]
+
+
+def add_reservation(
+    engine: Engine,
+    user_name: str,
+    room_number: str,
+    date_from: date,
+    date_to: date,
+) -> Reservation:
+    # Waliduje daty, sprawdza użytkownika, pokój i kolizję, a potem zapisuje rezerwację.
+    validate_dates(date_from, date_to)
+    with Session(engine) as session:
+        user = session.scalar(
+            select(UserModel).where(UserModel.name == normalize_name(user_name))
+        )
+        if user is None:
+            raise ValueError(f"User {user_name} does not exist.")
+        room = session.scalar(select(RoomModel).where(RoomModel.number == room_number))
+        if room is None:
+            raise ValueError(f"Room {room_number} does not exist.")
+        # Kolizja jest sprawdzana w tej samej sesji, w której zapisujemy rezerwację.
+        if not _room_is_free(session, room.id, date_from, date_to):
+            raise ValueError(f"Room {room_number} is not available in this period.")
+        reservation = ReservationModel(
+            user_id=user.id,
+            room_id=room.id,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        session.add(reservation)
+        session.commit()
+        return reservation.from_model(user_name=user.name, room_number=room.number)
+
+# =====================================================================================
 #                                       MAIN
 # =====================================================================================
 def main() -> None:

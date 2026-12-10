@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from math import isfinite
 from pathlib import Path
 
@@ -43,36 +43,20 @@ class Reservation:
 
 def normalize_name(name: str) -> str:
     # Usuwa skrajne spacje i ujednolica wielkość liter przy porównywaniu nazw.
-    if not isinstance(name, str):
-        raise TypeError("User name must be a string.")
     return name.strip().casefold()
 
 
 def validate_room(room: Room) -> None:
     # Numer pokoju składa się z cyfr i mieści się w limicie kolumny bazy danych.
-    if (
-        not isinstance(room.number, str)
-        or not room.number.isdigit()
-        or len(room.number) > 10
-    ):
+    if not room.number.isdigit() or len(room.number) > 10:
         raise ValueError("Room number must contain 1 to 10 digits.")
 
     # Typ musi być jednym z typów obsługiwanych przez gramatykę projektu.
-    if not isinstance(room.room_type, str) or room.room_type not in {
-        "single",
-        "double",
-        "family",
-    }:
+    if room.room_type not in {"single", "double", "family"}:
         raise ValueError("Room type must be single, double, or family.")
 
-    # Cena musi być skończoną liczbą nieujemną; bool nie jest poprawną ceną.
-    price = room.price_per_night
-    if (
-        isinstance(price, bool)
-        or not isinstance(price, (int, float))
-        or not isfinite(price)
-        or price < 0
-    ):
+    # Cena musi być skończoną liczbą nieujemną.
+    if not isfinite(room.price_per_night) or room.price_per_night < 0:
         raise ValueError("Price per night must be a finite, non-negative number.")
 
 
@@ -84,21 +68,8 @@ def validate_user(user: User) -> None:
     if any(character.isspace() for character in name):
         raise ValueError("User name must be a single word.")
 
-    # Flaga uprawnień użytkownika może mieć wyłącznie wartość logiczną.
-    if not isinstance(user.is_admin, bool):
-        raise TypeError("Administrator flag must be a boolean value.")
-
 
 def validate_dates(date_from: date, date_to: date) -> None:
-    # Odrzuca wartości datetime, bo dalsze porównania dotyczą samych dat.
-    if (
-        not isinstance(date_from, date)
-        or isinstance(date_from, datetime)
-        or not isinstance(date_to, date)
-        or isinstance(date_to, datetime)
-    ):
-        raise TypeError("Reservation dates must be valid dates.")
-
     # Wyjazd musi nastąpić po przyjeździe, a przyjazd nie może być w przeszłości.
     if date_to <= date_from:
         raise ValueError("End date must be later than start date.")

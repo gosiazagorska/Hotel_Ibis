@@ -232,6 +232,102 @@ def prepare_db() -> Engine:
 
     return engine
 
+# =====================================================================================
+#                                  ROOM OPERATIONS
+# =====================================================================================
+def add_room(engine: Engine, room: Room) -> None:
+    # Sprawdza dane przed zapisem, żeby błędne wartości nie trafiły do bazy.
+    validate_room(room)
+    with Session(engine) as session:
+        existing = session.scalar(
+            select(RoomModel.id).where(RoomModel.number == room.number)
+        )
+        if existing is not None:
+            raise ValueError(f"Room {room.number} already exists.")
+        session.add(RoomModel.to_model(room))
+        session.commit()
+
+
+def retrieve_room_by_number(engine: Engine, number: str) -> Room | None:
+    # Zwraca pokój o podanym numerze albo None, gdy takiego pokoju nie ma.
+    with Session(engine) as session:
+        room = session.scalar(select(RoomModel).where(RoomModel.number == number))
+        return room.from_model() if room is not None else None
+
+
+def list_rooms(engine: Engine) -> list[Room]:
+    # Zwraca wszystkie pokoje posortowane po numerze.
+    with Session(engine) as session:
+        rooms = session.scalars(select(RoomModel).order_by(RoomModel.number)).all()
+        return [room.from_model() for room in rooms]
+
+
+def delete_room_by_number(engine: Engine, number: str) -> bool:
+    # Usuwa pokój i zwraca True; gdy pokoju nie ma, zwraca False.
+    with Session(engine) as session:
+        room = session.scalar(select(RoomModel).where(RoomModel.number == number))
+        if room is None:
+            return False
+        has_reservations = session.scalar(
+            select(ReservationModel.id).where(ReservationModel.room_id == room.id).limit(1)
+        )
+        if has_reservations is not None:
+            raise ValueError(f"Room {number} has reservations and cannot be removed.")
+        session.delete(room)
+        session.commit()
+        return True
+
+# =====================================================================================
+#                                  USER OPERATIONS
+# =====================================================================================
+def add_user(engine: Engine, user: User) -> None:
+    # Sprawdza dane przed zapisem, żeby błędne wartości nie trafiły do bazy.
+    validate_user(user)
+    name = " ".join(user.name.split())
+    with Session(engine) as session:
+        # Kolumna name ma collation NOCASE, więc porównanie ignoruje wielkość liter.
+        existing = session.scalar(select(UserModel.id).where(UserModel.name == name))
+        if existing is not None:
+            raise ValueError(f"User {name} already exists.")
+        session.add(UserModel.to_model(User(name=name, is_admin=user.is_admin)))
+        session.commit()
+
+
+def retrieve_user_by_name(engine: Engine, name: str) -> User | None:
+    # Zwraca użytkownika o podanej nazwie albo None, gdy takiego nie ma.
+    with Session(engine) as session:
+        user = session.scalar(
+            select(UserModel).where(UserModel.name == normalize_name(name))
+        )
+        return user.from_model() if user is not None else None
+
+
+def list_users(engine: Engine) -> list[User]:
+    # Zwraca wszystkich użytkowników posortowanych po nazwie.
+    with Session(engine) as session:
+        users = session.scalars(select(UserModel).order_by(UserModel.name)).all()
+        return [user.from_model() for user in users]
+
+
+def delete_user_by_name(engine: Engine, name: str) -> bool:
+    # Usuwa użytkownika i zwraca True; gdy go nie ma, zwraca False.
+    with Session(engine) as session:
+        user = session.scalar(
+            select(UserModel).where(UserModel.name == normalize_name(name))
+        )
+        if user is None:
+            return False
+        has_reservations = session.scalar(
+            select(ReservationModel.id)
+            .where(ReservationModel.user_id == user.id)
+            .limit(1)
+        )
+        if has_reservations is not None:
+            raise ValueError(f"User {user.name} has reservations and cannot be removed.")
+        session.delete(user)
+        session.commit()
+        return True
+
 
 # =====================================================================================
 #                                       MAIN

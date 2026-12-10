@@ -1,0 +1,31 @@
+[project]
+name = "hotel-ibis"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "gosiazagorska", email = "mzagorska4@st.swps.edu.pl" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "lark>=1.3.1",
+    "sqlalchemy>=2.1.10",
+]
+
+[project.scripts]
+hotel-ibis = "hotel_ibis:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "coverage>=7.18.0",
+    "ipython>=9.19.1",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]

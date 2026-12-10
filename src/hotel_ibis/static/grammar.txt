@@ -8,6 +8,12 @@ start: price_question
      | book_command
      | my_reservations_command
      | cancel_command
+     | add_user_command
+     | remove_user_command
+     | add_room_command
+     | remove_room_command
+     | all_reservations_command
+
 
 // "how much is room 101" albo "how much is the room 101"
 price_question: HOW_MUCH BE DET? ROOM room_number
@@ -26,6 +32,23 @@ my_reservations_command: SHOW MY RESERVATIONS
 
 // "cancel reservation 3"
 cancel_command: CANCEL RESERVATION NUMBER
+
+// "add user marta"
+add_user_command: ADD USER user_name
+
+// "remove user marta"
+remove_user_command: REMOVE USER user_name
+
+// "add room 302 double 299.99"
+add_room_command: ADD ROOM room_number ROOM_TYPE PRICE
+
+// "remove room 302"
+remove_room_command: REMOVE ROOM room_number
+
+// "show all reservations"
+all_reservations_command: SHOW ALL RESERVATIONS
+
+user_name: NAME
 
 room_number: NUMBER
 date_range: FROM DATE TO DATE
@@ -46,6 +69,13 @@ CANCEL: /cancel(?=\s)/i
 RESERVATION: /reservation(?=\s)/i
 FROM: /from(?=\s)/i
 TO: /to(?=\s)/i
+ADD: /add(?=\s)/i
+REMOVE: /remove(?=\s)/i
+USER: /user(?=\s)/i
+ALL: /all(?=\s)/i
+ROOM_TYPE: /(single|double|family)(?=\s)/i
 
 NUMBER: /[0-9]+/
 DATE: /[0-9]{4}-[0-9]{2}-[0-9]{2}/
+PRICE: /[0-9]+(\.[0-9]+)?/
+NAME: /[a-z0-9_]+/i

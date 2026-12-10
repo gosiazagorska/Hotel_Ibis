@@ -3,7 +3,7 @@
 # =====================================================================================
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from math import isfinite
 from pathlib import Path
@@ -12,8 +12,13 @@ from sqlalchemy import Boolean, Date, Float, ForeignKey, String, create_engine, 
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
+from lark import Lark, Transformer
+
 # Baza danych leży w lokalnym pliku SQLite.
 DEFAULT_DATABASE_PATH = Path("local/hotel_ibis.db")
+
+# Gramatyka zapytań leży w pliku obok kodu.
+GRAMMAR_PATH = Path(__file__).parent / "static" / "grammar.txt"
 
 
 # =====================================================================================
@@ -426,6 +431,82 @@ def cancel_reservation(engine: Engine, user_name: str, reservation_id: int) -> b
         session.delete(reservation)
         session.commit()
         return True
+
+# =====================================================================================
+#                                  PARSING (CFG)
+# =====================================================================================
+@dataclass
+class Intent:
+    # Rodzaj zapytania (nazwa reguły z gramatyki) i jego parametry.
+    kind: str
+    params: dict[str, str] = field(default_factory=dict)
+
+
+class IntentTransformer(Transformer[object, Intent]):
+    # Każda metoda odpowiada regule z grammar.txt i zwraca gotową intencję.
+    def start(self, children: list[Intent]) -> Intent:
+        return children[0]
+
+    def room_number(self, children: list[object]) -> str:
+        return str(children[0])
+
+    def user_name(self, children: list[object]) -> str:
+        return str(children[0])
+
+    def date_range(self, children: list[object]) -> dict[str, str]:
+        # Dzieci: FROM, DATE, TO, DATE.
+        return {"date_from": str(children[1]), "date_to": str(children[3])}
+
+    def price_question(self, children: list[object]) -> Intent:
+        return Intent("price", {"room": str(children[-1])})
+
+    def availability_question(self, children: list[object]) -> Intent:
+        return Intent("availability", {"room": str(children[-3]), **children[-1]})  # type: ignore[dict-item]
+
+    def available_rooms_question(self, children: list[object]) -> Intent:
+        return Intent("available_rooms", dict(children[-1]))  # type: ignore[call-overload]
+
+    def book_command(self, children: list[object]) -> Intent:
+        return Intent("book", {"room": str(children[2]), **children[3]})  # type: ignore[dict-item]
+
+    def my_reservations_command(self, children: list[object]) -> Intent:
+        return Intent("my_reservations")
+
+    def cancel_command(self, children: list[object]) -> Intent:
+        return Intent("cancel", {"id": str(children[2])})
+
+    def add_user_command(self, children: list[object]) -> Intent:
+        return Intent("add_user", {"name": str(children[2])})
+
+    def remove_user_command(self, children: list[object]) -> Intent:
+        return Intent("remove_user", {"name": str(children[2])})
+
+    def add_room_command(self, children: list[object]) -> Intent:
+        return Intent(
+            "add_room",
+            {
+                "room": str(children[2]),
+                "room_type": str(children[3]).lower(),
+                "price": str(children[4]),
+            },
+        )
+
+    def remove_room_command(self, children: list[object]) -> Intent:
+        return Intent("remove_room", {"room": str(children[2])})
+
+    def all_reservations_command(self, children: list[object]) -> Intent:
+        return Intent("all_reservations")
+
+
+def build_parser() -> Lark:
+    # Buduje parser Lark z gramatyki zapisanej w pliku.
+    return Lark(GRAMMAR_PATH.read_text(), start="start", lexer="dynamic")
+
+
+def parse_intent(parser: Lark, text: str) -> Intent:
+    # Zamienia zdanie użytkownika na intencję; gdy się nie da, Lark zgłasza wyjątek.
+    return IntentTransformer().transform(parser.parse(text.strip()))
+
 
 # =====================================================================================
 #                                       MAIN

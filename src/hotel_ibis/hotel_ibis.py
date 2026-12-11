@@ -82,7 +82,7 @@ def validate_dates(date_from: date, date_to: date) -> None:
         raise ValueError("Reservations cannot start in the past.")
 
 
-# Początkowa lista pokoi
+# Dane startowe 
 example_rooms: list[Room] = [
     Room(number="101", room_type="single", price_per_night=199.99),
     Room(number="102", room_type="single", price_per_night=199.99),
@@ -109,6 +109,7 @@ class DatabaseModel(DeclarativeBase):
 class RoomModel(DatabaseModel):
     __tablename__ = "rooms"
 
+    # `id` jest kluczem wewnętrznym, a numer pokoju musi być unikalny.
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(10), unique=True)
     room_type: Mapped[str] = mapped_column(String(20))
@@ -151,6 +152,8 @@ class UserModel(DatabaseModel):
 
 
 class ReservationModel(DatabaseModel):
+    # Reprezentuje rezerwację w bazie; użytkownika i pokój wskazują klucze obce.
+
     __tablename__ = "reservations"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -184,6 +187,7 @@ class ReservationModel(DatabaseModel):
 
 
 def prepare_db() -> Engine:
+    # Otwiera bazę, tworzy brakujące tabele i inicjuje puste dane startowe.
     # Tworzy folder na plik bazy, jeśli nie istnieje.
     DEFAULT_DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
@@ -214,6 +218,7 @@ def prepare_db() -> Engine:
 #                                  ROOM OPERATIONS
 # =====================================================================================
 def add_room(engine: Engine, room: Room) -> None:
+    # Waliduje i zapisuje pokój; zgłasza błąd, gdy numer jest już zajęty.
     # Sprawdza dane przed zapisem, żeby błędne wartości nie trafiły do bazy.
     validate_room(room)
     with Session(engine) as session:
@@ -234,6 +239,7 @@ def retrieve_room_by_number(engine: Engine, number: str) -> Room | None:
 
 
 def list_rooms(engine: Engine) -> list[Room]:
+    # Pobiera wszystkie pokoje jako obiekty logiki aplikacji.
     # Zwraca wszystkie pokoje posortowane po numerze.
     with Session(engine) as session:
         rooms = session.scalars(select(RoomModel).order_by(RoomModel.number)).all()
@@ -241,6 +247,7 @@ def list_rooms(engine: Engine) -> list[Room]:
 
 
 def delete_room_by_number(engine: Engine, number: str) -> bool:
+    # Usuwa pokój, jeśli istnieje i nie ma do niego przypisanych rezerwacji.
     # Usuwa pokój i zwraca True; gdy pokoju nie ma, zwraca False.
     with Session(engine) as session:
         room = session.scalar(select(RoomModel).where(RoomModel.number == number))
@@ -262,6 +269,7 @@ def delete_room_by_number(engine: Engine, number: str) -> bool:
 #                                  USER OPERATIONS
 # =====================================================================================
 def add_user(engine: Engine, user: User) -> None:
+    # Waliduje i dodaje konto; nazwy kont są unikalne bez względu na wielkość liter.
     # Sprawdza dane przed zapisem, żeby błędne wartości nie trafiły do bazy.
     validate_user(user)
     name = " ".join(user.name.split())
@@ -284,6 +292,7 @@ def retrieve_user_by_name(engine: Engine, name: str) -> User | None:
 
 
 def list_users(engine: Engine) -> list[User]:
+    # Pobiera wszystkie konta posortowane po nazwie.
     # Zwraca wszystkich użytkowników posortowanych po nazwie.
     with Session(engine) as session:
         users = session.scalars(select(UserModel).order_by(UserModel.name)).all()
@@ -291,6 +300,7 @@ def list_users(engine: Engine) -> list[User]:
 
 
 def delete_user_by_name(engine: Engine, name: str) -> bool:
+    # Usuwa konto, jeśli istnieje i nie ma przypisanych do niego rezerwacji.
     # Usuwa użytkownika i zwraca True; gdy go nie ma, zwraca False.
     with Session(engine) as session:
         user = session.scalar(
@@ -318,6 +328,7 @@ def delete_user_by_name(engine: Engine, name: str) -> bool:
 def _room_is_free(
     session: Session, room_id: int, date_from: date, date_to: date
 ) -> bool:
+    # Sprawdza kolizję terminów; dzień wyjazdu nie należy do pobytu.
     # Dwa przedziały [od, do) nakładają się, gdy nowy_od < stary_do i nowy_do > stary_od.
     collision = session.scalar(
         select(ReservationModel.id)
@@ -362,6 +373,7 @@ def add_reservation(
     date_from: date,
     date_to: date,
 ) -> Reservation:
+    # Sprawdza dane i dostępność pokoju, a następnie zapisuje rezerwację.
     # Waliduje daty, sprawdza użytkownika, pokój i kolizję, a potem zapisuje rezerwację.
     validate_dates(date_from, date_to)
     with Session(engine) as session:
@@ -388,6 +400,7 @@ def add_reservation(
 
 
 def list_user_reservations(engine: Engine, user_name: str) -> list[Reservation]:
+    # Zwraca tylko rezerwacje wskazanego konta, od najwcześniejszego terminu.
     # Zwraca rezerwacje jednego użytkownika posortowane po dacie przyjazdu.
     with Session(engine) as session:
         user = session.scalar(
@@ -408,6 +421,7 @@ def list_user_reservations(engine: Engine, user_name: str) -> list[Reservation]:
 
 
 def list_all_reservations(engine: Engine) -> list[Reservation]:
+    # Zwraca rezerwacje wszystkich kont wraz z nazwą użytkownika i numerem pokoju.
     # Zwraca wszystkie rezerwacje (dla panelu admina).
     with Session(engine) as session:
         rows = session.execute(
@@ -423,6 +437,7 @@ def list_all_reservations(engine: Engine) -> list[Reservation]:
 
 
 def cancel_reservation(engine: Engine, user_name: str, reservation_id: int) -> bool:
+    # Usuwa rezerwację tylko wtedy, gdy należy do wskazanego użytkownika.
     # Anuluje rezerwację, ale tylko jeśli należy do podanego użytkownika.
     with Session(engine) as session:
         user = session.scalar(
@@ -450,7 +465,9 @@ class Intent:
     params: dict[str, str] = field(default_factory=dict)
 
 
-class IntentTransformer(Transformer[Token, Intent]):    # Każda metoda odpowiada regule z grammar.txt i zwraca gotową intencję.
+class IntentTransformer(Transformer[Token, Intent]):
+    # Zamienia dopasowane reguły gramatyki na polecenia z parametrami.
+
     def start(self, children: list[Intent]) -> Intent:
         return children[0]
 
@@ -480,6 +497,7 @@ class IntentTransformer(Transformer[Token, Intent]):    # Każda metoda odpowiad
         return Intent("my_reservations")
 
     def cancel_command(self, children: list[object]) -> Intent:
+        # Numer jest opcjonalny; bez niego obsługa wybierze rezerwację użytkownika.
         last = str(children[-1])
         if last.isdigit():
             return Intent("cancel", {"id": last})
@@ -509,12 +527,12 @@ class IntentTransformer(Transformer[Token, Intent]):    # Każda metoda odpowiad
 
 
 def build_parser() -> Lark:
-    # Buduje parser Lark z gramatyki zapisanej w pliku.
+    # Wczytuje gramatykę CFG i tworzy parser poleceń użytkownika.
     return Lark(GRAMMAR_PATH.read_text(), start="start", lexer="dynamic")
 
 
 def parse_intent(parser: Lark, text: str) -> Intent:
-    # Zamienia zdanie użytkownika na intencję; gdy się nie da, Lark zgłasza wyjątek.
+    # Parsuje tekst i zwraca intencję; niepoprawne polecenie zgłasza błąd Lark.
     return IntentTransformer().transform(parser.parse(text.strip()))
 
 
@@ -531,7 +549,7 @@ ADMIN_INTENTS = {
 
 
 def _format_reservation(reservation: Reservation) -> str:
-    # Jedna linia opisująca rezerwację.
+    # Formatuje rezerwację do wspólnego, czytelnego zapisu na wyjściu.
     return (
         f"#{reservation.id}: room {reservation.room_number}, "
         f"{reservation.date_from} to {reservation.date_to}"
@@ -539,12 +557,13 @@ def _format_reservation(reservation: Reservation) -> str:
 
 
 def handle_intent(engine: Engine, user: User, intent: Intent) -> str:
-    # Sprawdza uprawnienia, wykonuje intencję w bazie i zwraca tekst odpowiedzi.
+    # Wykonuje rozpoznane polecenie i zwraca tekst dla użytkownika.
     if intent.kind in ADMIN_INTENTS and not user.is_admin:
         return "Sorry, this command is available only to administrators."
 
     params = intent.params
     match intent.kind:
+        # Zapytania o pokój i terminy są dostępne dla każdego zalogowanego konta.
         case "price":
             room = retrieve_room_by_number(engine, params["room"])
             if room is None:
@@ -586,6 +605,8 @@ def handle_intent(engine: Engine, user: User, intent: Intent) -> str:
                 return "You have no reservations."
             return "\n".join(_format_reservation(item) for item in reservations)
         case "cancel":
+            # Podany numer wybiera konkretną rezerwację; bez numeru usuwamy ją
+            # tylko wtedy, gdy użytkownik ma dokładnie jedną.
             if "id" in params:
                 if cancel_reservation(engine, user.name, int(params["id"])):
                     return f"Reservation #{params['id']} cancelled."
@@ -632,7 +653,7 @@ def handle_intent(engine: Engine, user: User, intent: Intent) -> str:
 
 
 def answer(engine: Engine, parser: Lark, user: User, text: str) -> str:
-    # Zamienia zdanie na odpowiedź; błędy zapytań i reguł biznesowych to komunikaty.
+    # Łączy parsowanie z obsługą polecenia i zamienia znane błędy na komunikaty.
     try:
         intent = parse_intent(parser, text)
     except LarkError:
@@ -650,7 +671,7 @@ EXIT_COMMANDS = {"exit", "quit"}
 
 
 def main() -> None:
-    # Przy każdym starcie otwiera tę samą bazę, zamiast tworzyć nową w pamięci.
+    # Uruchamia interaktywną pętlę konsolową dla wybranego konta.
     engine = prepare_db()
     try:
         parser = build_parser()

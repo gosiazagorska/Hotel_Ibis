@@ -41,6 +41,8 @@ which rooms are available from 2027-12-20 to 2027-12-22
 book room 101 from 2027-12-20 to 2027-12-22
 show my reservations
 cancel reservation 3
+cancel my reservation
+cancel reservation
 ```
 
 Polecenia administracyjne są dostępne tylko po zalogowaniu jako `admin`:

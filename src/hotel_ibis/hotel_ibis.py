@@ -480,7 +480,10 @@ class IntentTransformer(Transformer[Token, Intent]):    # Każda metoda odpowiad
         return Intent("my_reservations")
 
     def cancel_command(self, children: list[object]) -> Intent:
-        return Intent("cancel", {"id": str(children[2])})
+        last = str(children[-1])
+        if last.isdigit():
+            return Intent("cancel", {"id": last})
+        return Intent("cancel")
 
     def add_user_command(self, children: list[object]) -> Intent:
         return Intent("add_user", {"name": str(children[2])})
@@ -583,9 +586,22 @@ def handle_intent(engine: Engine, user: User, intent: Intent) -> str:
                 return "You have no reservations."
             return "\n".join(_format_reservation(item) for item in reservations)
         case "cancel":
-            if cancel_reservation(engine, user.name, int(params["id"])):
-                return f"Reservation #{params['id']} cancelled."
-            return f"Reservation #{params['id']} does not exist."
+            if "id" in params:
+                if cancel_reservation(engine, user.name, int(params["id"])):
+                    return f"Reservation #{params['id']} cancelled."
+                return f"Reservation #{params['id']} does not exist."
+
+            reservations = list_user_reservations(engine, user.name)
+            if not reservations:
+                return "You have no reservations."
+            if len(reservations) > 1:
+                return (
+                    "You have multiple reservations. "
+                    "Specify the reservation ID, for example: cancel reservation 3"
+                )
+            reservation = reservations[0]
+            cancel_reservation(engine, user.name, reservation.id)
+            return f"Reservation #{reservation.id} cancelled."
         case "add_user":
             add_user(engine, User(name=params["name"]))
             return f"User {params['name']} added."

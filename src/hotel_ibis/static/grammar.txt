@@ -31,7 +31,10 @@ book_command: BOOK ROOM room_number date_range
 my_reservations_command: SHOW MY RESERVATIONS
 
 // "cancel reservation 3"
+// "cancel my reservation" albo "cancel reservation"
 cancel_command: CANCEL RESERVATION NUMBER
+             | CANCEL MY RESERVATION
+             | CANCEL RESERVATION
 
 // "add user marta"
 add_user_command: ADD USER user_name
@@ -66,7 +69,7 @@ SHOW: /show(?=\s)/i
 MY: /my(?=\s)/i
 RESERVATIONS: /reservations(?=\s|$)/i
 CANCEL: /cancel(?=\s)/i
-RESERVATION: /reservation(?=\s)/i
+RESERVATION: /reservation\b/i
 FROM: /from(?=\s)/i
 TO: /to(?=\s)/i
 ADD: /add(?=\s)/i

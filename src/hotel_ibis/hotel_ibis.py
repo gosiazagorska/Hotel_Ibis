@@ -8,12 +8,11 @@ from datetime import date
 from math import isfinite
 from pathlib import Path
 
+from lark import Lark, Token, Transformer
+from lark.exceptions import LarkError
 from sqlalchemy import Boolean, Date, Float, ForeignKey, String, create_engine, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
-
-from lark import Lark, Transformer
-from lark.exceptions import LarkError
 
 # Baza danych leży w lokalnym pliku SQLite.
 DEFAULT_DATABASE_PATH = Path("local/hotel_ibis.db")
@@ -83,7 +82,7 @@ def validate_dates(date_from: date, date_to: date) -> None:
         raise ValueError("Reservations cannot start in the past.")
 
 
-# Początkowa lista pokoi 
+# Początkowa lista pokoi
 example_rooms: list[Room] = [
     Room(number="101", room_type="single", price_per_night=199.99),
     Room(number="102", room_type="single", price_per_night=199.99),
@@ -92,11 +91,12 @@ example_rooms: list[Room] = [
     Room(number="301", room_type="family", price_per_night=449.99),
 ]
 
-# Początkowi użytkownicy 
+# Początkowi użytkownicy
 example_users: list[User] = [
     User(name="admin", is_admin=True),
     User(name="anna"),
 ]
+
 
 # =====================================================================================
 #                                  DATABASE INTERFACE
@@ -209,6 +209,7 @@ def prepare_db() -> Engine:
 
     return engine
 
+
 # =====================================================================================
 #                                  ROOM OPERATIONS
 # =====================================================================================
@@ -246,13 +247,16 @@ def delete_room_by_number(engine: Engine, number: str) -> bool:
         if room is None:
             return False
         has_reservations = session.scalar(
-            select(ReservationModel.id).where(ReservationModel.room_id == room.id).limit(1)
+            select(ReservationModel.id)
+            .where(ReservationModel.room_id == room.id)
+            .limit(1)
         )
         if has_reservations is not None:
             raise ValueError(f"Room {number} has reservations and cannot be removed.")
         session.delete(room)
         session.commit()
         return True
+
 
 # =====================================================================================
 #                                  USER OPERATIONS
@@ -300,7 +304,9 @@ def delete_user_by_name(engine: Engine, name: str) -> bool:
             .limit(1)
         )
         if has_reservations is not None:
-            raise ValueError(f"User {user.name} has reservations and cannot be removed.")
+            raise ValueError(
+                f"User {user.name} has reservations and cannot be removed."
+            )
         session.delete(user)
         session.commit()
         return True
@@ -433,6 +439,7 @@ def cancel_reservation(engine: Engine, user_name: str, reservation_id: int) -> b
         session.commit()
         return True
 
+
 # =====================================================================================
 #                                  PARSING (CFG)
 # =====================================================================================
@@ -443,8 +450,7 @@ class Intent:
     params: dict[str, str] = field(default_factory=dict)
 
 
-class IntentTransformer(Transformer[object, Intent]):
-    # Każda metoda odpowiada regule z grammar.txt i zwraca gotową intencję.
+class IntentTransformer(Transformer[Token, Intent]):    # Każda metoda odpowiada regule z grammar.txt i zwraca gotową intencję.
     def start(self, children: list[Intent]) -> Intent:
         return children[0]
 
@@ -507,6 +513,7 @@ def build_parser() -> Lark:
 def parse_intent(parser: Lark, text: str) -> Intent:
     # Zamienia zdanie użytkownika na intencję; gdy się nie da, Lark zgłasza wyjątek.
     return IntentTransformer().transform(parser.parse(text.strip()))
+
 
 # =====================================================================================
 #                                  REQUEST HANDLING
@@ -619,6 +626,7 @@ def answer(engine: Engine, parser: Lark, user: User, text: str) -> str:
     except ValueError as error:
         return str(error)
 
+
 # =====================================================================================
 #                                       MAIN
 # =====================================================================================
@@ -633,14 +641,16 @@ def main() -> None:
         name = input("Welcome to Hotel Ibis. Please enter your name: ")
         user = retrieve_user_by_name(engine, name)
         if user is None:
-            print("Sorry, this account does not exist. Please contact an administrator.")
+            print(
+                "Sorry, this account does not exist. Please contact an administrator."
+            )
             return
 
         print(f"Hello, {user.name}! Type your request, or 'exit' to leave.")
         while True:
             try:
                 text = input("> ").strip()
-            except (EOFError, KeyboardInterrupt):
+            except EOFError, KeyboardInterrupt:
                 # Ctrl+D lub Ctrl+C kończą program bez brzydkiego komunikatu błędu.
                 print()
                 break

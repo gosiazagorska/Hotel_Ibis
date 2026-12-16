@@ -26,7 +26,11 @@ Po uruchomieniu wpisz nazwę konta. Dostępne są dwa konta startowe:
 - `admin` - administrator,
 - `anna` - użytkownik zwykły.
 
-Aplikację możesz zakończyć poleceniem `exit` lub `quit`.
+Po zalogowaniu aplikacja wyświetla dostępne polecenia. Wpisz `help`, aby
+ponownie zobaczyć instrukcję. Polecenia możesz wpisywać bez rozróżniania
+wielkości liter. Strzałki góra/dół przywołują poprzednie polecenia, a lewo/prawo pozwalają poruszać się po edytowanym wierszu. Aplikację zakończ poleceniem `exit` lub `quit`.
+
+Gdy chatbot nie zrozumie polecenia, poprosi o doprecyzowanie i zasugeruje wpisanie `help`.
 
 ## Rozpoznawane polecenia
 
@@ -34,6 +38,7 @@ Polecenia nie rozróżniają wielkości liter. Wszystkie daty podawaj w formacie
 `RRRR-MM-DD`, a końcowa data musi być późniejsza niż początkowa.
 
 ```text
+help
 how much is room 101
 how much is the room 101
 is room 101 available from 2027-12-20 to 2027-12-22
@@ -74,10 +79,11 @@ show all reservations
 
 ## Kontrola jakości
 
-Projekt zawiera narzędzia `pytest`, `coverage`, `ruff` i `mypy`:
+Projekt zawiera narzędzia `pytest`, `coverage`, `ruff`, `mypy` i `pylint`:
 
 ```bash
 uv run pytest
 uv run ruff check .
 uv run mypy src
+uv run pylint src/hotel_ibis
 ```
